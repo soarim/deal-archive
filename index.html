@@ -148,4 +148,203 @@
     <section aria-label="딜 목록">
       <div class="results-bar">
         <span id="count" class="count"></span>
-        <span id="status" cla
+        <span id="status" class="status" role="status" aria-live="polite"></span>
+      </div>
+      <div id="deals" class="deals"></div>
+    </section>
+  </main>
+  <script>
+    (() => {
+      "use strict";
+
+      const sensitiveParameters = new Set([
+        "api_key", "apikey", "token", "access_token", "secret", "password", "auth", "signature", "sig"
+      ]);
+      const state = { deals: [], category: "all", customs: "all", query: "" };
+      const elements = {
+        deals: document.getElementById("deals"),
+        count: document.getElementById("count"),
+        status: document.getElementById("status"),
+        category: document.getElementById("category-filter"),
+        customs: document.getElementById("customs-filter"),
+        search: document.getElementById("search"),
+        generatedAt: document.getElementById("generated-at"),
+        customsLimit: document.getElementById("customs-limit")
+      };
+
+      function makeElement(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function safeHttpUrl(value) {
+        if (typeof value !== "string" || !value || value.trim() !== value) return null;
+        if (/[\u0000-\u001f\u007f]/.test(value) || value.includes("\\")) return null;
+        try {
+          const parsed = new URL(value);
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+          if (!parsed.hostname || parsed.username || parsed.password) return null;
+          for (const key of parsed.searchParams.keys()) {
+            if (sensitiveParameters.has(key.trim().toLowerCase())) return null;
+          }
+          return parsed.href;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function formatKrw(value) {
+        if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "가격 정보 없음";
+        return `${Math.round(Number(value)).toLocaleString("ko-KR")}원`;
+      }
+
+      function formatUsd(value) {
+        if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "가격 정보 없음";
+        return `$${Number(value).toLocaleString("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      }
+
+      function formatPercent(value) {
+        if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "할인 정보 없음";
+        return `${Number(value).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%`;
+      }
+
+      function formatOriginalPrice(value, currency) {
+        if (value === null || value === undefined || value === "" || !Number.isFinite(Number(value))) return "정보 없음";
+        const amount = Number(value).toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+        return currency ? `${amount} ${currency}` : amount;
+      }
+
+      function formatDate(value) {
+        if (!value) return "정보 없음";
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return String(value);
+        return date.toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" });
+      }
+
+      function customsInfo(value) {
+        if (value === true) return { label: "관세안심", className: "safe" };
+        if (value === false) return { label: "관세예상", className: "unsafe" };
+        return { label: "판정 불가", className: "unknown" };
+      }
+
+      function addLink(container, href, label, affiliate) {
+        const safeUrl = safeHttpUrl(href);
+        if (!safeUrl) return;
+        const link = makeElement("a", affiliate ? "link affiliate" : "link", label);
+        link.href = safeUrl;
+        link.target = "_blank";
+        link.rel = affiliate ? "sponsored nofollow noopener noreferrer" : "noopener noreferrer";
+        container.appendChild(link);
+      }
+
+      function createCard(deal) {
+        const card = makeElement("article", "card");
+        const top = makeElement("div", "card-top");
+        const category = typeof deal.category === "string" && deal.category ? deal.category : "기타";
+        top.appendChild(makeElement("span", "badge category", category));
+        const customs = customsInfo(deal.customs_safe);
+        top.appendChild(makeElement("span", `badge ${customs.className}`, customs.label));
+        card.appendChild(top);
+        card.appendChild(makeElement("h2", "", deal.title || "제목 없음"));
+
+        const price = makeElement("p", "price");
+        price.appendChild(document.createTextNode(`${formatKrw(deal.price_krw)} · ${formatUsd(deal.price_usd)} `));
+        price.appendChild(makeElement("span", "discount", formatPercent(deal.discount_percent)));
+        card.appendChild(price);
+
+        const details = makeElement("dl", "details");
+        const values = [
+          ["배송 국가", deal.origin_country || "정보 없음"],
+          ["통화", deal.currency || "정보 없음"],
+          ["원가", formatOriginalPrice(deal.original_price, deal.currency)],
+          ["등록 시각", formatDate(deal.created_at)]
+        ];
+        for (const [label, value] of values) {
+          const detail = makeElement("div", "detail");
+          detail.appendChild(makeElement("dt", "", label));
+          detail.appendChild(makeElement("dd", "", value));
+          details.appendChild(detail);
+        }
+        card.appendChild(details);
+
+        const links = makeElement("div", "links");
+        addLink(links, deal.url, "원본 보기", false);
+        addLink(links, deal.affiliate_url, "제휴 링크로 구매", true);
+        if (links.childElementCount) card.appendChild(links);
+
+        const affiliateUrl = safeHttpUrl(deal.affiliate_url);
+        if (affiliateUrl) {
+          card.appendChild(makeElement(
+            "p",
+            "disclosure",
+            "제휴 링크를 통해 구매하면 운영자가 수수료를 받을 수 있습니다."
+          ));
+        }
+        return card;
+      }
+
+      function matches(deal) {
+        if (state.category !== "all" && (deal.category || "기타") !== state.category) return false;
+        if (state.customs === "safe" && deal.customs_safe !== true) return false;
+        if (state.customs === "unsafe" && deal.customs_safe !== false) return false;
+        if (state.customs === "unknown" && deal.customs_safe !== null) return false;
+        if (!state.query) return true;
+        const haystack = [deal.title, deal.category, deal.origin_country]
+          .map((value) => String(value || "").toLocaleLowerCase("ko-KR"))
+          .join(" ");
+        return haystack.includes(state.query);
+      }
+
+      function render() {
+        const filtered = state.deals.filter(matches);
+        elements.deals.replaceChildren();
+        elements.count.textContent = `총 ${filtered.length}개`;
+        elements.status.textContent = "";
+        if (!filtered.length) {
+          elements.deals.appendChild(makeElement("div", "empty", "조건에 맞는 딜이 없습니다."));
+          return;
+        }
+        const fragment = document.createDocumentFragment();
+        for (const deal of filtered) fragment.appendChild(createCard(deal));
+        elements.deals.appendChild(fragment);
+      }
+
+      elements.category.addEventListener("change", () => {
+        state.category = elements.category.value;
+        render();
+      });
+      elements.customs.addEventListener("change", () => {
+        state.customs = elements.customs.value;
+        render();
+      });
+      elements.search.addEventListener("input", () => {
+        state.query = elements.search.value.trim().toLocaleLowerCase("ko-KR");
+        render();
+      });
+
+      async function initialize() {
+        try {
+          const response = await fetch("deals.json", { cache: "no-store" });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const payload = await response.json();
+          if (!payload || !Array.isArray(payload.deals)) throw new Error("Invalid deals payload");
+          state.deals = payload.deals;
+          elements.generatedAt.textContent = `생성 시각: ${formatDate(payload.generated_at)}`;
+          const limit = Number(payload.customs_limit_usd);
+          elements.customsLimit.textContent = Number.isFinite(limit)
+            ? `관세면세 한도: $${limit.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}`
+            : "관세면세 한도: 정보 없음";
+          render();
+        } catch (_) {
+          elements.status.textContent = "딜 정보를 불러오지 못했습니다.";
+          elements.deals.appendChild(makeElement("div", "empty", "잠시 후 다시 시도해 주세요."));
+        }
+      }
+
+      initialize();
+    })();
+  </script>
+</body>
+</html>
