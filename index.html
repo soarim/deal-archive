@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bike Deal Bot</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --background: #f4f6f8;
+      --surface: #ffffff;
+      --text: #17202a;
+      --muted: #637083;
+      --border: #dce2e8;
+      --accent: #146c43;
+      --accent-soft: #e5f5ec;
+      --warning: #9a5b00;
+      --warning-soft: #fff3d6;
+      --unknown: #5d6470;
+      --unknown-soft: #edf0f3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", sans-serif;
+      line-height: 1.5;
+    }
+    .page { width: min(1120px, calc(100% - 32px)); margin: 0 auto; padding: 40px 0 64px; }
+    .hero { margin-bottom: 24px; }
+    .eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 13px; font-weight: 700; letter-spacing: .08em; }
+    h1 { margin: 0 0 8px; font-size: clamp(28px, 5vw, 42px); line-height: 1.15; }
+    .intro { margin: 0; color: var(--muted); }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+    .filters {
+      display: grid;
+      grid-template-columns: minmax(140px, 1fr) minmax(150px, 1fr) minmax(220px, 2fr);
+      gap: 12px;
+      padding: 16px;
+      margin-bottom: 18px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+    }
+    label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+    input, select {
+      width: 100%;
+      min-height: 42px;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+    }
+    input:focus, select:focus, a:focus-visible { outline: 3px solid #9bd5b7; outline-offset: 2px; }
+    .results-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 2px 12px; }
+    .count { font-weight: 700; }
+    .status { color: var(--muted); font-size: 14px; }
+    .status:empty { display: none; }
+    .deals { display: grid; gap: 14px; }
+    .card {
+      display: grid;
+      gap: 14px;
+      padding: 20px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: 0 2px 8px rgb(23 32 42 / 4%);
+    }
+    .card-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge { display: inline-flex; align-items: center; min-height: 25px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .category { background: #eaf0f7; color: #315575; }
+    .safe { background: var(--accent-soft); color: var(--accent); }
+    .unsafe { background: var(--warning-soft); color: var(--warning); }
+    .unknown { background: var(--unknown-soft); color: var(--unknown); }
+    h2 { margin: 0; font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }
+    .price { margin: 0; font-size: 22px; font-weight: 800; }
+    .discount { color: #c22929; font-weight: 800; }
+    .details { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 18px; margin: 0; }
+    .detail { margin: 0; }
+    .detail dt { color: var(--muted); font-size: 12px; }
+    .detail dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+    .links { display: flex; flex-wrap: wrap; gap: 10px; }
+    .link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 38px;
+      padding: 8px 13px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .link:hover { border-color: var(--accent); color: var(--accent); }
+    .link.affiliate { border-color: var(--accent); background: var(--accent); color: #fff; }
+    .link.affiliate:hover { color: #fff; filter: brightness(.94); }
+    .disclosure { margin: 0; color: var(--muted); font-size: 12px; }
+    .empty { padding: 42px 20px; border: 1px dashed var(--border); border-radius: 14px; background: var(--surface); color: var(--muted); text-align: center; }
+    @media (max-width: 720px) {
+      .page { width: min(100% - 20px, 1120px); padding-top: 24px; }
+      .filters { grid-template-columns: 1fr; }
+      .card { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <p class="eyebrow">BIKE DEAL BOT</p>
+      <h1>자전거 딜 모아보기</h1>
+      <p class="intro">최근 수집된 딜을 카테고리와 관세 상태로 빠르게 확인하세요.</p>
+      <div class="meta">
+        <span id="generated-at"></span>
+        <span id="customs-limit"></span>
+      </div>
+    </header>
+    <section class="filters" aria-label="딜 필터">
+      <label>
+        카테고리
+        <select id="category-filter">
+          <option value="all">전체</option>
+          <option value="로드">로드</option>
+          <option value="그래블">그래블</option>
+          <option value="MTB">MTB</option>
+          <option value="키즈">키즈</option>
+          <option value="용품">용품</option>
+          <option value="기타">기타</option>
+        </select>
+      </label>
+      <label>
+        Customs-safe
+        <select id="customs-filter">
+          <option value="all">전체</option>
+          <option value="safe">관세안심</option>
+          <option value="unsafe">관세예상</option>
+          <option value="unknown">판정 불가</option>
+        </select>
+      </label>
+      <label>
+        검색
+        <input id="search" type="search" placeholder="상품명, 국가, 카테고리 검색" autocomplete="off">
+      </label>
+    </section>
+    <section aria-label="딜 목록">
+      <div class="results-bar">
+        <span id="count" class="count"></span>
+        <span id="status" cla
